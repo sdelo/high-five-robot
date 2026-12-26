@@ -150,7 +150,7 @@ setInterval(poll,700);poll();
 SHOULDER, ELBOW, WRIST, TWIST = 1, 2, 3, 4
 last_move = None
 locked = None          # your palm as read by "come here", before the robot's hand covers it in the picture
-HOME = (1500, 1405, 1450, 1580, 1500)
+HOME = (1500, 1245, 1450, 1580, 1500)   # shoulder: this arm's horn sits 160 us forward (straight up = 1305)
 
 
 def live_palm():

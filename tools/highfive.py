@@ -23,18 +23,18 @@ AUTO = "--armed" in sys.argv     # start with the arm ON (the launchd service: p
 CAMS = ARGS[:1] or ["highfive-cam.local"]   # firmware/camera_highfive announces the name; pass an IP to override
 CAM = CAMS[-1]
 MODEL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "hand_landmarker.task")
-STEADY_S = 0.25         # the palm must stay put this long (and be seen in at least 2 frames): near-instant
+STEADY_S = 0.75         # the palm must stay put this long: time to see it coming (the original was 0.25, near-instant)
 STEADY_PX = 18          # ... within this many pixels
 MIN_PALM, MAX_PALM = 42, 100   # wrist -> middle-finger base in px: your natural high-five distance measured 42..63
-HOME = (1500, 1405, 1450, 1580, 1500)
+HOME = (1500, 1245, 1450, 1580, 1500)   # shoulder: this arm's horn sits 160 us forward (straight up = 1305)
 WRIST, TWIST = 1580, 1500      # the camera model was calibrated with these
-SLAP_US = 110                  # slap this far past the touching posture (elbow, higher pulse = towards your palm), ~3 cm
+SLAP_US = 10                   # (original 110, a real slap; 10 just touches) go this far past the touching posture (elbow, higher pulse = towards your palm), ~3 cm
 FAST = 360                     # deg/s, firmware/arm_wifi's top speed (in practice the servos' own limit)
 COOLDOWN_S = 2.5
 # live-tunable from the page's sliders, kept in highfive_tune.json across restarts (defaults: the constants above)
 TUNE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "highfive_tune.json")
 TUNE_RANGE = {"steady": (0.0, 1.5), "speed": (30, 360), "slap": (0, 250)}
-TUNE = {"steady": STEADY_S, "speed": FAST, "slap": SLAP_US}
+TUNE = {"steady": STEADY_S, "speed": 40, "slap": SLAP_US}   # speed in deg/s: a gentle reach (FAST = flat out)
 try:
     TUNE.update({k: v for k, v in __import__("json").load(open(TUNE_FILE)).items() if k in TUNE})
 except (OSError, ValueError):
@@ -208,7 +208,22 @@ def open_palm(lm, world, w, h):
         return False, "fingers pointing down"
     return True, ""
 
+def clean(img):
+    """The picture as the hand model gets it: colour cast removed (grey-world: scale each channel to the same mean; a dim
+    room gives this camera a strong green cast) and local contrast raised (CLAHE on the lightness)."""
+    f = img.astype(np.float32)
+    m = f.reshape(-1, 3).mean(axis=0) + 1e-3
+    f = np.clip(f * (m.mean() / m), 0, 255).astype(np.uint8)
+    lab = cv2.cvtColor(f, cv2.COLOR_BGR2LAB)
+    lab[..., 0] = clean.clahe.apply(lab[..., 0])
+    return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+
+
+clean.clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+
+
 def track():
+    track.last_seen = 0.0
     global latest_jpeg
     track.last_log = 0.0
     track.angles = None
@@ -217,7 +232,8 @@ def track():
     track.last_ang = 0.0
     opts = vision.HandLandmarkerOptions(base_options=mp_tasks.BaseOptions(model_asset_path=MODEL),
                                         running_mode=vision.RunningMode.VIDEO, num_hands=2,
-                                        min_hand_detection_confidence=0.5, min_tracking_confidence=0.5)
+                                        min_hand_detection_confidence=0.4, min_hand_presence_confidence=0.4,
+                                        min_tracking_confidence=0.3)   # a dim room and a palm seen from below: be lenient
     det = vision.HandLandmarker.create_from_options(opts)
     hist = deque()
     outline, t_start, fps = None, time.time(), 0.0
@@ -235,7 +251,7 @@ def track():
             t_start = now
             ts = max(int(now * 1000), track.last_ts + 1)          # MediaPipe needs strictly increasing timestamps
             track.last_ts = ts
-            res = det.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(img, cv2.COLOR_BGR2RGB)), ts)
+            res = det.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(clean(img), cv2.COLOR_BGR2RGB)), ts)
             cv2.polylines(img, [outline], True, (80, 200, 120), 1)
             status, colour, target = "no hand", (160, 160, 160), None
             best = None
@@ -253,7 +269,8 @@ def track():
                     ang = palm_angles(res.hand_world_landmarks[k], res.handedness[k][0].category_name)
                     best = (palm, size, ang)
             if best is None:
-                hist.clear()
+                if now - track.last_seen > 0.5:       # a few missed frames don't restart the hold-still clock
+                    hist.clear()
                 if res.hand_landmarks:
                     status = f"hand seen, not an open raised palm ({track.why})"
                     if now - track.last_ang > 1.0:
@@ -261,8 +278,10 @@ def track():
                         track.last_ang = now
             else:
                 palm, size, ang = best
+                track.last_seen = now
                 hist.append((now, palm))
-                while hist and now - hist[0][0] > TUNE["steady"]:
+                while hist and now - hist[0][0] > TUNE["steady"] + 0.35:   # room for slow frames: with a window barely longer than
+                                                                             # the required hold, "steady" flickered on and off
                     hist.popleft()
                 spread = max(np.linalg.norm(p - palm) for _, p in hist)
                 steady = len(hist) >= 2 and now - hist[0][0] >= TUNE["steady"] * 0.9 and spread < STEADY_PX

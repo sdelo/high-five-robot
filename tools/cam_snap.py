@@ -22,7 +22,9 @@ def cam_setup(cam=CAM):
     Framesize first: changing it can reset the flip bits. The firmware turns vflip ON at every boot, and vflip on
     gives a MIRRORED upright picture (it caught the first calibration out, 2026-10-20). Correct view: a person's
     raised right hand appears on the left; in this room the fairy lights are on the left."""
-    for var, val in (("framesize", 10), ("vflip", CAM_VFLIP), ("hmirror", 0)):
+    # ae_level / gainceiling / aec2: the camera looks up at the ceiling lamp, so its auto-exposure meters on the lamp and
+    # leaves everything else dark, grainy and green; a brighter target and a higher gain limit give a normal picture
+    for var, val in (("framesize", 10), ("vflip", CAM_VFLIP), ("hmirror", 0), ("ae_level", 2), ("gainceiling", 4), ("aec2", 1)):
         urllib.request.urlopen(f"http://{cam}/control?var={var}&val={val}", timeout=5).close()
 
 

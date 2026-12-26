@@ -7,16 +7,21 @@ One run of 268 poses: pan 1100..1900, shoulder 1600..2100 at elbow 1450, plus el
 225 of 261 points kept (the rest: label cut off at the picture edge); leave-one-out rms 5.4 px across, 3.1 px down, worst 19
 Higher pan -> hand further LEFT; higher shoulder/elbow -> lower.
 REACH: the measured pan range per shoulder (elbow 1450): the model is only trusted inside it (the high-shoulder rows
-lose the label at the sides). Points: calibration/calib_points.json."""
+lose the label at the sides). Points: calibration/calib_points.json.
+REFIT 2026-12-25 for a second build of the arm (denser prints, shoulder horn one tooth further forward, so straight up
+is shoulder 1305 and every shoulder number is 160 lower than above): tools/cam_calib.py --v5 --red --all
+--shoulder-offset -160 --lock-on-hand --bright --down-only, dim room with one lamp on the hand, the point is the
+bottom edge of the bright hand. Shoulder 1440..1940 at elbow 1450 only (no elbow layer: its terms are 0).
+Extended the same day to shoulder 2140 (deeper leans, room lights on, the point is the pink label's centre shifted onto
+the bottom-edge points by the offset measured on the rows both passes cover); the deepest rows are narrower in pan.
+294 of 305 points kept; leave-one-out rms 5.8 px across, 8.4 px down, worst 40"""
 import sys
 
 TERMS = [(0, 0, 0), (0, 0, 1), (0, 1, 0), (0, 1, 1), (0, 2, 0), (0, 2, 1), (0, 3, 0), (1, 0, 0), (1, 0, 1), (1, 1, 0), (1, 1, 1), (1, 2, 0), (2, 0, 0), (2, 0, 1), (2, 1, 0), (3, 0, 0)]
-AX = (247.68425, -9.55795, -1.11598, 9.87552, -1.29268, 18.75323, -0.05591, -67.92320, -6.42090, -10.69660, 1.17514,
-      1.06406, -0.37115, -0.19937, -0.01902, 0.49462)
-AY = (377.73237, 61.46714, 98.77627, -13.80588, 1.93716, -23.95552, -0.85486, 1.24057, -0.93023, -0.55899, -0.71420,
-      -0.34802, -4.36004, -0.74993, -1.01429, -0.06184)
-REACH = {1600: (1100, 1900), 1650: (1100, 1900), 1700: (1100, 1900), 1750: (1100, 1900), 1800: (1100, 1900), 1850: (1100, 1900), 1900: (1100, 1900), 1950: (1125, 1875), 2000: (1175, 1775), 2050: (1200, 1725), 2100: (1425, 1625)}
-LIMITS = {"pan": (1100, 1900), "shoulder": (1600, 2100), "elbow": (1450, 1600)}
+AX = (184.31633, 0.0, -3.54353, -0.0, 0.13268, 0.0, -0.04185, -31.65891, -0.0, -6.354, 0.0, 0.08517, -0.58401, 0.0, -0.04919, -0.02968)
+AY = (343.72803, 0.0, 42.65936, -0.0, 1.89398, 0.0, 0.49706, -4.01713, -0.0, 2.8597, 0.0, 0.72426, -1.4565, 0.0, -0.3008, 0.22835)
+REACH = {1440: (1100, 1900), 1490: (1100, 1900), 1540: (1100, 1900), 1590: (1100, 1900), 1640: (1100, 1900), 1690: (1100, 1900), 1740: (1100, 1900), 1790: (1100, 1900), 1840: (1100, 1900), 1890: (1100, 1900), 1940: (1150, 1725), 1990: (1150, 1700), 2040: (1150, 1700), 2090: (1250, 1650), 2140: (1150, 1650)}
+LIMITS = {"pan": (1100, 1900), "shoulder": (1440, 2140), "elbow": (1450, 1600)}
 
 
 def pixel(pan, shoulder, elbow=1450):
@@ -52,7 +57,7 @@ def reach_edge(step=25):
 def pose_for(x, y, elbow=1450):
     """(pan, shoulder, elbow) that puts the hand at picture pixel (x, y), elbow fixed (Newton on the model).
     None when that needs a pose outside the measured area (REACH)."""
-    pan, sh = 1500.0, 1950.0
+    pan, sh = 1500.0, 1790.0
     for _ in range(20):
         x0, y0 = pixel(pan, sh, elbow)
         dx = [(pixel(pan + 1, sh, elbow)[i] - (x0, y0)[i]) for i in (0, 1)]

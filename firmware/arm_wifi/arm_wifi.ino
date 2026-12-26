@@ -190,8 +190,12 @@ void serveTcp() {
   WiFiClient c = server.accept();
   if (!c) return;
   client = c;
-  client.setTimeout(2);
+  // The command can arrive a while after the connection does, most of all over Wi-Fi: wait for it. (This used to
+  // wait 2 ms, and a late command was then read as empty and answered with the previous reply.)
+  client.setTimeout(500);
   String cmd = client.readStringUntil('\n');
+  cmd.trim();
+  if (!cmd.length()) { emit("ERR no command"); reply(lastLine); return; }
   handle(cmd);
   if (lastLine.startsWith("OK")) clientWaits = true;     // a move started: answer when it is DONE
   else reply(lastLine);

@@ -33,6 +33,12 @@ if TAG == "_v5" and "--red" in sys.argv:      # 2026-10-26: a red cardboard labe
     elif "--all" in sys.argv:                    # dense grid + those areas in one run (one background, one lighting)
         TAG = "_v5redall"
 BG_POSE = [1500, 1300, 1450, 1580, 1500] if TAG.startswith("_v5") else None
+# --shoulder-offset N: this arm's shoulder horn sits N us away from the original's (straight up = 1465 + N). The grids
+# below stay in the original's numbers and every shoulder command is shifted by N.
+SH_OFF = int(sys.argv[sys.argv.index("--shoulder-offset") + 1]) if "--shoulder-offset" in sys.argv else 0
+HOME[1] += SH_OFF
+if BG_POSE:
+    BG_POSE[1] += SH_OFF
 if TAG == "_top":
     PANS, LAYERS = TOP_PANS, TOP_LAYERS
 elif TAG == "_wide":
@@ -132,7 +138,13 @@ def find_hand_red(img, bg=None):
     So: clearly more red than green, and not dark; the warm lamp is masked. Centre of the biggest such patch."""
     im = cv2.GaussianBlur(img, (5, 5), 0).astype(int)
     b, g, r = im[..., 0], im[..., 1], im[..., 2]
-    m = ((r - g > 25) & (r > 70)).astype(np.uint8)
+    # b - g > -12 drops orange (the servo leads along the forearm: strong red, almost no blue) and keeps red and pink
+    m = ((r - g > 25) & (r > 70) & (b - g > -12)).astype(np.uint8)
+    if bg is not None:                           # red clutter on the desk at the bottom edge: red in the empty scene too
+        bb = cv2.GaussianBlur(bg, (5, 5), 0).astype(int)
+        still = ((bb[..., 2] - bb[..., 1] > 25) & (bb[..., 2] > 70)).astype(np.uint8)
+        still[:int(still.shape[0] * 0.85)] = 0       # (higher up, the empty scene can show the hand's own label)
+        m[cv2.dilate(still, np.ones((15, 15), np.uint8)) > 0] = 0
     if bg is not None:                           # the warm ceiling lamp at the bottom edge
         lamp = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY) > 200
         lamp[:int(lamp.shape[0] * 0.8)] = False      # (the top rows can be bright too, and the hand is often there)
@@ -157,6 +169,10 @@ elif TAG.startswith("_v5red"):
     find_hand = find_hand_red
 
 
+if "--bright" in sys.argv:                       # dim room, lamp on the hand: the colour is unreliable (the picture turns
+    find_hand = find_hand_bright                 # green), but the white hand is far brighter than the ceiling
+
+
 def cam_set(var, val):
     import urllib.request
     urllib.request.urlopen(f"http://{CAM}/control?var={var}&val={val}", timeout=5).close()
@@ -166,9 +182,22 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     cam_setup()
     send("V 25")
+    if "--lock-on-hand" in sys.argv:             # a strong lamp under the hand: let the exposure settle with the lit hand
+        send(f"M 1500 {1800 + SH_OFF} 1450 {HOME[3]} {HOME[4]}")      # in view, or the locked exposure (set on the dim
+        time.sleep(4)                                                # empty ceiling) burns the label out to white
+        for var in ("aec", "agc"):               # the white balance stays automatic: locked, it can leave a strong
+            cam_set(var, 0)                      # colour cast, and a pale label doesn't survive one
+        probe = grab(None)
     send("M " + " ".join(map(str, BG_POSE or HOME)))
     time.sleep(1.5)
-    if TAG.startswith("_v5"):
+    if "--lock-on-hand" in sys.argv:             # the arm must be out of the empty-scene frame: stop if it didn't lift
+        time.sleep(2.5)
+        chk = snap()
+        if cv2.absdiff(cv2.cvtColor(chk, cv2.COLOR_BGR2GRAY), cv2.cvtColor(probe, cv2.COLOR_BGR2GRAY))[:400].mean() < 8:
+            for var in ("aec", "agc"):
+                cam_set(var, 1)
+            sys.exit("the shoulder did not lift the arm out of view: stopped before the run")
+    if TAG.startswith("_v5") and "--lock-on-hand" not in sys.argv:
         for var in ("aec", "agc", "awb"):
             cam_set(var, 0)
         time.sleep(0.5)
@@ -181,6 +210,16 @@ def main():
         for i, s in enumerate(shoulders):
             for p in (PANS if i % 2 == 0 else PANS[::-1]):
                 poses.append((p, s, e))
+    poses = [(p, s + SH_OFF, e) for p, s, e in poses]
+    if "--max-shoulder" in sys.argv:             # a heavier arm: with the elbow extended, the shoulder servo can't lift it
+        lim = int(sys.argv[sys.argv.index("--max-shoulder") + 1])        # back from the deepest leans
+        poses = [q for q in poses if q[2] <= 1450 or q[1] <= lim]
+    if "--down-only" in sys.argv:                # a weak shoulder servo lowers and holds the arm but can't lift it back:
+        poses = [q for q in poses if q[2] <= 1450]                   # one pass, the shoulder only ever going further down,
+        rows_s = sorted({q[1] for q in poses})                       # the pans sweeping back and forth
+        poses = [q for i, s in enumerate(rows_s)
+                 for q in sorted((q for q in set(poses) if q[1] == s), key=lambda q: q[0], reverse=i % 2 == 1)]
+    print(len(poses), "poses", flush=True)
     try:
         run(poses, bg, rows)
     finally:

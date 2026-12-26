@@ -3,7 +3,7 @@
 A full degree-3 polynomial in (p, s, e), at most linear in e. Drops the worst point while it is > 5 x the median error,
 reports the leave-one-out error (the honest number), prints the coefficients for cam_model.py and writes
 calibration/calib_points.json (the points kept)."""
-import itertools, json, sys
+import itertools, json, os, sys
 import numpy as np
 
 DEG = 3
@@ -52,5 +52,5 @@ if __name__ == "__main__":
     print("TERMS =", TERMS)
     print("AX =", [round(float(v), 5) for v in cx])
     print("AY =", [round(float(v), 5) for v in cy])
-    json.dump([{"pan": r_[0], "shoulder": r_[1], "elbow": r_[2], "x": r_[3], "y": r_[4], "file": r_[5]}
+    json.dump([{"pan": r_[0], "shoulder": r_[1], "elbow": r_[2], "x": r_[3], "y": r_[4], "file": os.path.basename(r_[5])}
                for r_, k in zip(rows, keep) if k], open("calibration/calib_points.json", "w"), indent=1)
